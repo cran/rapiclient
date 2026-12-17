@@ -240,3 +240,81 @@ test_that("get_operation_definitions works", {
 })
 
 
+
+test_that("build_op_url formats numeric parameters without scientific notation", {
+    api <- list(schemes = "https", host = "example.org", basePath = "/v1")
+    op_def <- list(
+        path = "/patent/{patent_number}/",
+        parameters = list(
+            list(name = "patent_number", `in` = "path"),
+            list(name = "size", `in` = "query"),
+            list(name = "ratio", `in` = "query")
+        )
+    )
+    expected <- "https://example.org/v1/patent/10000000/?size=100000&ratio=0.25"
+    for (value in list("10000000", 10000000, 10000000L)) {
+        expect_identical(
+            build_op_url(
+                api, NULL, NULL, NULL, op_def,
+                list(patent_number = value, size = 1e5, ratio = 0.25)
+            ),
+            expected
+        )
+    }
+    ## path values are substituted literally, not as regex replacements
+    expect_identical(
+        build_op_url(
+            api, NULL, NULL, NULL, op_def, list(patent_number = "a\\1b")
+        ),
+        "https://example.org/v1/patent/a\\1b/"
+    )
+})
+
+test_that("get_operation_definitions merges path and operation parameters", {
+    id_param <- list(name = "id", `in` = "path", required = TRUE)
+    make_api <- function(path_params, op_params) {
+        list(
+            parameters = list(
+                limit = list(name = "limit", `in` = "query", type = "integer")
+            ),
+            paths = list(`/items/{id}` = list(
+                parameters = path_params,
+                get = list(operationId = "getItem", parameters = op_params)
+            ))
+        )
+    }
+    param_ids <- function(api) {
+        params <- get_operation_definitions(api)[["getItem"]][["parameters"]]
+        vapply(params, function(p) paste(p[["name"]], p[["in"]]), "")
+    }
+
+    ## operation parameter overrides path parameter of same name and location
+    api <- make_api(
+        list(id_param, list(name = "q", `in` = "query", description = "path")),
+        list(list(name = "q", `in` = "query", description = "operation"))
+    )
+    params <- get_operation_definitions(api)[["getItem"]][["parameters"]]
+    expect_identical(param_ids(api), c("q query", "id path"))
+    expect_identical(params[[1L]][["description"]], "operation")
+
+    ## same name in a different location is a different parameter
+    api <- make_api(
+        list(id_param, list(name = "token", `in` = "header")),
+        list(list(name = "token", `in` = "query"))
+    )
+    expect_identical(param_ids(api), c("token query", "id path", "token header"))
+
+    ## references are resolved at either level before merging
+    api <- make_api(
+        list(id_param, list(`$ref` = "#/parameters/limit")),
+        list(list(name = "x", `in` = "query"))
+    )
+    expect_identical(param_ids(api), c("x query", "id path", "limit query"))
+    api <- make_api(
+        list(id_param, list(name = "limit", `in` = "query", type = "string")),
+        list(list(`$ref` = "#/parameters/limit"))
+    )
+    params <- get_operation_definitions(api)[["getItem"]][["parameters"]]
+    expect_identical(param_ids(api), c("limit query", "id path"))
+    expect_identical(params[[1L]][["type"]], "integer")
+})

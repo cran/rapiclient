@@ -48,7 +48,7 @@ test_that(".api_body works with inputs", {
             pairlist(a = 1, .__body__ = list(a = NULL)),
             .__body__= list(a = NULL)
         ),
-        structure(list(), .Names = character(0L))
+        structure(list(), names = character(0L))
     )
 })
 
@@ -101,4 +101,31 @@ test_that("other helpers work", {
         .get_config(list(config = list(a = 1, b = 2))),
         list(a = 1, b = 2)
     )
+})
+
+test_that(".default_user_agent follows the httr2 style", {
+    ua <- .default_user_agent()
+    expect_type(ua, "character")
+    expect_length(ua, 1L)
+    expect_match(
+        ua,
+        "^rapiclient/[0-9.-]+ httr/[0-9.-]+ r-curl/[0-9.-]+ libcurl/\\S+$"
+    )
+    expect_match(
+        ua, paste0("rapiclient/", utils::packageVersion("rapiclient")),
+        fixed = TRUE
+    )
+})
+
+test_that(".get_config adds a user agent that user settings override", {
+    config <- .get_config(list(config = NULL))
+    expect_s3_class(config, "request")
+    expect_identical(config[["options"]][["useragent"]], .default_user_agent())
+
+    config <- .get_config(list(config = httr::user_agent("my-agent")))
+    expect_identical(config[["options"]][["useragent"]], "my-agent")
+
+    config <- .get_config(list(config = httr::config(verbose = TRUE)))
+    expect_identical(config[["options"]][["useragent"]], .default_user_agent())
+    expect_true(config[["options"]][["verbose"]])
 })
